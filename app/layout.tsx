@@ -8,6 +8,7 @@ import { LanguageProvider } from "@/contexts/language-context"
 import { UserProfileProvider } from "@/contexts/user-profile-context"
 import { UserConfigProvider } from "@/contexts/user-config-context"
 import { DynamicLayout } from "@/components/dynamic-layout"
+import { TotpPromptHost } from "@/components/totp-prompt-host"
 
 const inter = Inter({ subsets: ["latin"], display: "swap" })
 
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <UserConfigProvider>
                 <DynamicLayout>
                   <AuthGuard>{children}</AuthGuard>
+                  <TotpPromptHost />
                 </DynamicLayout>
               </UserConfigProvider>
             </UserProfileProvider>

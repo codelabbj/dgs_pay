@@ -47,6 +47,9 @@ export function clearAuthData(): void {
   localStorage.removeItem("refresh")
   localStorage.removeItem("exp")
   localStorage.removeItem("user")
+  try {
+    sessionStorage.removeItem("dgs_totp_ok")
+  } catch {}
   
   // Dispatch custom event to notify components of auth state change
   if (typeof window !== 'undefined') {
@@ -289,8 +292,39 @@ export function stopBackgroundTokenRefresh(): void {
   refreshPromise = null
 }
 
-// Smart fetch function that handles authentication automatically
+/**
+ * Requête authentifiée. Si le serveur exige la double authentification :
+ *  - totp_setup_required → page d'activation du 2FA ;
+ *  - totp_required / totp_invalid → fenêtre de saisie du code puis requête rejouée avec X-TOTP-Code.
+ * Une requête qui envoie déjà X-TOTP-Code est laissée à son appelant.
+ */
 export async function smartFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const { askTotpCode, goToTotpSetup, readTotpErrorCode } = await import("./totp-prompt")
+  let res = await smartFetchBase(url, options)
+  if (new Headers(options.headers as HeadersInit | undefined).has("X-TOTP-Code")) return res
+  const withCode = (totp: string): HeadersInit => {
+    if (options.headers instanceof Headers) {
+      const h = new Headers(options.headers)
+      h.set("X-TOTP-Code", totp)
+      return h
+    }
+    return { ...((options.headers as Record<string, string>) || {}), "X-TOTP-Code": totp }
+  }
+  let code = await readTotpErrorCode(res)
+  if (code === "totp_setup_required") {
+    goToTotpSetup()
+    return res
+  }
+  for (let attempt = 0; attempt < 3 && (code === "totp_required" || code === "totp_invalid"); attempt++) {
+    const totp = await askTotpCode(attempt > 0)
+    if (!totp) return res
+    res = await smartFetchBase(url, { ...options, headers: withCode(totp) })
+    code = await readTotpErrorCode(res)
+  }
+  return res
+}
+
+async function smartFetchBase(url: string, options: RequestInit = {}): Promise<Response> {
   // Get current tokens
   const accessToken = getAccessToken()
   const refreshToken = getRefreshToken()
@@ -322,7 +356,7 @@ export async function smartFetch(url: string, options: RequestInit = {}): Promis
   const headers = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
     "Authorization": `Bearer ${currentAccessToken}`,
-    ...options.headers,
+    ...(options.headers instanceof Headers ? Object.fromEntries(options.headers.entries()) : options.headers),
   }
 
 
@@ -357,7 +391,7 @@ export async function smartFetch(url: string, options: RequestInit = {}): Promis
             const retryHeaders = {
               ...(isFormData ? {} : { "Content-Type": "application/json" }),
               "Authorization": `Bearer ${newAccessToken}`,
-              ...options.headers,
+              ...(options.headers instanceof Headers ? Object.fromEntries(options.headers.entries()) : options.headers),
             }
             
             const retryResponse = await fetch(url, {

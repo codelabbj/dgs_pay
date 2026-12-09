@@ -12,14 +12,18 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useLanguage } from "@/contexts/language-context"
 import { LanguageSwitcher } from "@/components/language-switcher"
 import { storeAuthData } from "@/utils/auth"
+import { TOTP_OK_KEY, TOTP_SETUP_PATH } from "@/utils/totp-prompt"
 
 export default function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [apiError, setApiError] = useState("")
   const [formData, setFormData] = useState({ email: "", password: "", rememberMe: false })
+  // 2FA : 2e étape de connexion (code de l'application d'authentification).
+  const [totpStep, setTotpStep] = useState(false)
+  const [totpCode, setTotpCode] = useState("")
   const router = useRouter()
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -29,13 +33,30 @@ export default function Login() {
       const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/v1/api/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: formData.email, password: formData.password }),
+        body: JSON.stringify({
+          email: formData.email,
+          password: formData.password,
+          ...(totpStep && totpCode.trim() ? { totp_code: totpCode.trim() } : {}),
+        }),
       })
       const data = await res.json()
 
       if (res.ok) {
         storeAuthData(data)
+        sessionStorage.removeItem(TOTP_OK_KEY)
+        if (data.totp_setup_required) {
+          router.push(TOTP_SETUP_PATH)
+          return
+        }
+        sessionStorage.setItem(TOTP_OK_KEY, "1")
         router.push("/")
+        return
+      }
+
+      const totpErr = data?.detail?.code
+      if (totpErr === "totp_required" || totpErr === "totp_invalid") {
+        setTotpStep(true)
+        if (totpErr === "totp_invalid") setApiError(data.detail.message || "Code incorrect.")
         return
       }
 
@@ -139,6 +160,31 @@ export default function Login() {
                   </Button>
                 </div>
               </div>
+
+              {totpStep && (
+                <div className="space-y-2">
+                  <Label htmlFor="totp" className="text-sm font-medium">
+                    {language === "en" ? "Two-factor code" : "Code de double authentification"}
+                  </Label>
+                  <Input
+                    id="totp"
+                    autoFocus
+                    inputMode="text"
+                    autoComplete="one-time-code"
+                    maxLength={12}
+                    placeholder="000000"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\s/g, ""))}
+                    className="h-12 text-center font-mono text-lg tracking-[0.4em]"
+                    required
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {language === "en"
+                      ? "Open your authenticator app (or use a backup code)."
+                      : "Ouvrez votre application d'authentification (ou utilisez un code de secours)."}
+                  </p>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
