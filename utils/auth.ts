@@ -304,7 +304,7 @@ export function stopBackgroundTokenRefresh(): void {
  * Une requête qui envoie déjà X-TOTP-Code est laissée à son appelant.
  */
 export async function smartFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const { askTotpCode, goToTotpSetup, readTotpErrorCode } = await import("./totp-prompt")
+  const { askTotpCode, goToTotpSetup, readTotpErrorCode, totpPromptDone } = await import("./totp-prompt")
   let res = await smartFetchBase(url, options)
   if (new Headers(options.headers as HeadersInit | undefined).has("X-TOTP-Code")) return res
   const withCode = (totp: string): HeadersInit => {
@@ -320,11 +320,15 @@ export async function smartFetch(url: string, options: RequestInit = {}): Promis
     goToTotpSetup()
     return res
   }
-  for (let attempt = 0; attempt < 3 && (code === "totp_required" || code === "totp_invalid"); attempt++) {
-    const totp = await askTotpCode(attempt > 0)
-    if (!totp) return res
-    res = await smartFetchBase(url, { ...options, headers: withCode(totp) })
-    code = await readTotpErrorCode(res)
+  try {
+    for (let attempt = 0; attempt < 3 && (code === "totp_required" || code === "totp_invalid"); attempt++) {
+      const totp = await askTotpCode(attempt > 0)
+      if (!totp) return res
+      res = await smartFetchBase(url, { ...options, headers: withCode(totp) })
+      code = await readTotpErrorCode(res)
+    }
+  } finally {
+    totpPromptDone()
   }
   return res
 }

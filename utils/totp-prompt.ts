@@ -9,13 +9,21 @@ export const TOTP_OK_KEY = "dgs_totp_ok"
 
 type Request = { resolve: (code: string | null) => void; invalid: boolean }
 let listener: ((req: Request) => void) | null = null
+let doneListener: (() => void) | null = null
 
-/** Branché par <TotpPromptHost />. */
-export function onTotpPrompt(fn: (req: Request) => void) {
+/** Branché par <TotpPromptHost /> : ask ouvre (ou garde ouverte) la fenêtre, done la ferme. */
+export function onTotpPrompt(fn: (req: Request) => void, done: () => void) {
   listener = fn
+  doneListener = done
   return () => {
     if (listener === fn) listener = null
+    if (doneListener === done) doneListener = null
   }
+}
+
+/** Fin de la saisie (action passée, ou abandon) : ferme la fenêtre restée ouverte pendant la vérification. */
+export function totpPromptDone() {
+  doneListener?.()
 }
 
 /** Demande un code à l'utilisateur ; null s'il annule. */
