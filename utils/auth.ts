@@ -14,7 +14,12 @@ export function getRefreshToken(): string | null {
 }
 
 export function getTokenExp(): string | null {
-  return localStorage.getItem("exp")
+  const exp = localStorage.getItem("exp")
+  // Le service d'auth renvoie l'heure UTC sans fuseau ("2026-12-10T10:27:31") : sans ce "Z",
+  // un navigateur en UTC+1 croit le token expiré dès sa création et rafraîchit à chaque requête
+  // (refresh tokens à usage unique → refresh concurrents refusés → déconnexion).
+  if (exp && /T\d{2}:\d{2}/.test(exp) && !/(Z|[+-]\d{2}:?\d{2})$/.test(exp)) return `${exp}Z`
+  return exp
 }
 
 export function getUserData(): any {
